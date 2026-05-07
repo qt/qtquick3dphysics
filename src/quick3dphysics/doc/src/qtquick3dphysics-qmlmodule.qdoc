@@ -4,6 +4,7 @@
 /*!
     \qmlmodule QtQuick3D.Physics
     \title Qt Quick 3D Physics QML Types
+    \ingroup 3d-qml
     \brief Provides the QML types to include physics items into a Qt Quick scene.
 
     Import the QtQuick3D.Physics module with the following statement:
