@@ -1999,12 +1999,20 @@ void QPhysicsWorld::frameFinished(float deltaTime)
     cleanupRemovedNodes();
     cleanupRemovedJoints();
 
-    for (auto *node : std::as_const(m_newPhysicsNodes)) {
+    // Building a backend can run QML that changes this list, so walk a copy.
+    const QList<QAbstractPhysicsNode *> newNodes = std::exchange(m_newPhysicsNodes, {});
+    for (auto *node : newNodes) {
+        // Deleted by QML code run from building another node.
+        if (m_removedPhysicsNodes.contains(node))
+            continue;
+        // Listed again by findPhysicsNodes() after a scene change, and already
+        // built from an earlier entry in newNodes.
+        if (node->m_backendObject)
+            continue;
         auto *body = node->createPhysXBackend();
         body->init(this, m_physx);
         m_physXBodies.push_back(body);
     }
-    m_newPhysicsNodes.clear();
 
     applyGravity();
 
