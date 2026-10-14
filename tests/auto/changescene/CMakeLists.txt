@@ -14,6 +14,7 @@ qt_internal_add_test(${PROJECT_NAME}
         Qt::Qml
     TESTDATA
         tst_changescene.qml
+        tst_scene_changed_twice.qml
         ImpellerScene.qml
     BUILTIN_TESTDATA
 )
