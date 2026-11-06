@@ -32,105 +32,96 @@ QT_BEGIN_NAMESPACE
 */
 
 /*!
-    \qmlproperty enumeration D6Joint::xMotion
+    \qmlenum D6Joint::Motion
+    \since 6.13
+
+    This enum specifies how the joint constrains one degree of freedom, that is, the movement
+    along one axis or the rotation around it.
+
+    \value Locked
+        No movement is allowed.
+    \value Limited
+        Movement is allowed only within the limits set by the corresponding limit properties.
+    \value Free
+        Movement is unrestricted.
+
+    \sa xMotion, yMotion, zMotion, twistMotion, swingMotionY, swingMotionZ
+*/
+
+/*!
+    \qmlproperty Motion D6Joint::xMotion
+    \qmlenumeratorsfrom D6Joint::Motion
     \since 6.13
     \default D6Joint.Locked
-
-    Available options:
-
-    \value D6Joint.Locked
-    The degree of freedom is completely restricted and cannot move.
-    \value D6Joint.Limited
-    The degree of freedom is constrained within specified lower and upper limits.
-    \value D6Joint.Free
-    The degree of freedom is unconstrained and moves freely.
 
     This property holds the motion constraint along the X axis.
+    When set to \c D6Joint.Limited, the movement is limited by \l linearLimitXLower
+    and \l linearLimitXUpper.
+
+    \sa Motion
 */
 
 /*!
-    \qmlproperty enumeration D6Joint::yMotion
+    \qmlproperty Motion D6Joint::yMotion
+    \qmlenumeratorsfrom D6Joint::Motion
     \since 6.13
     \default D6Joint.Locked
-
-    Available options:
-
-    \value D6Joint.Locked
-    The degree of freedom is completely restricted and cannot move.
-    \value D6Joint.Limited
-    The degree of freedom is constrained within specified lower and upper limits.
-    \value D6Joint.Free
-    The degree of freedom is unconstrained and moves freely.
 
     This property holds the motion constraint along the Y axis.
+    When set to \c D6Joint.Limited, the movement is limited by \l linearLimitYLower
+    and \l linearLimitYUpper.
+
+    \sa Motion
 */
 
 /*!
-    \qmlproperty enumeration D6Joint::zMotion
+    \qmlproperty Motion D6Joint::zMotion
+    \qmlenumeratorsfrom D6Joint::Motion
     \since 6.13
     \default D6Joint.Locked
-
-    Available options:
-
-    \value D6Joint.Locked
-    The degree of freedom is completely restricted and cannot move.
-    \value D6Joint.Limited
-    The degree of freedom is constrained within specified lower and upper limits.
-    \value D6Joint.Free
-    The degree of freedom is unconstrained and moves freely.
 
     This property holds the motion constraint along the Z axis.
+    When set to \c D6Joint.Limited, the movement is limited by \l linearLimitZLower
+    and \l linearLimitZUpper.
+
+    \sa Motion
 */
 
 /*!
-    \qmlproperty enumeration D6Joint::twistMotion
+    \qmlproperty Motion D6Joint::twistMotion
+    \qmlenumeratorsfrom D6Joint::Motion
     \since 6.13
     \default D6Joint.Locked
-
-    Available options:
-
-    \value D6Joint.Locked
-    The degree of freedom is completely restricted and cannot move.
-    \value D6Joint.Limited
-    The degree of freedom is constrained within specified lower and upper limits.
-    \value D6Joint.Free
-    The degree of freedom is unconstrained and moves freely.
 
     This property holds the rotational constraint around the X axis (twist).
+    When set to \c D6Joint.Limited, the rotation is limited by \l twistLimitLower
+    and \l twistLimitUpper.
+
+    \sa Motion
 */
 
 /*!
-    \qmlproperty enumeration D6Joint::swingMotionY
+    \qmlproperty Motion D6Joint::swingMotionY
+    \qmlenumeratorsfrom D6Joint::Motion
     \since 6.13
     \default D6Joint.Locked
-
-    Available options:
-
-    \value D6Joint.Locked
-    The degree of freedom is completely restricted and cannot move.
-    \value D6Joint.Limited
-    The degree of freedom is constrained within specified lower and upper limits.
-    \value D6Joint.Free
-    The degree of freedom is unconstrained and moves freely.
 
     This property holds the rotational constraint around the Y axis (swing Y).
+    When set to \c D6Joint.Limited, the rotation is limited by \l swingLimitAngleY.
+
+    \sa Motion
 */
 
 /*!
-    \qmlproperty enumeration D6Joint::swingMotionZ
+    \qmlproperty Motion D6Joint::swingMotionZ
+    \qmlenumeratorsfrom D6Joint::Motion
     \since 6.13
     \default D6Joint.Locked
 
-    Available options:
-
-    \value D6Joint.Locked
-    The degree of freedom is completely restricted and cannot move.
-    \value D6Joint.Limited
-    The degree of freedom is constrained within specified lower and upper limits.
-    \value D6Joint.Free
-    The degree of freedom is unconstrained and moves freely.
-
     This property holds the rotational constraint around the Z axis (swing Z).
+    When set to \c D6Joint.Limited, the rotation is limited by \l swingLimitAngleZ.
+
+    \sa Motion
 */
 
 /*!
