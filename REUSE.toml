@@ -8,11 +8,13 @@ path = ["tests/auto/cooked/data/*cooked*",
         "tests/auto/physicsscene/data/hf.png",
         "tests/auto/physicsscene/data/hf.png",
         "tests/auto/world_readd/data/cube.mesh",
+        "tests/auto/trianglemesh_lod/data/*.mesh",
         "tests/auto/world_readd/data/hf.png",
         "tests/manual/convexmesh/qt_logo_rect.png",
         "tests/manual/convexmesh/maps/heightfield.png",
         "tests/baseline/data/*.png",
         "tests/baseline/data/*.qml",
+        "tests/baseline/data/*.mesh",
         "tests/manual/charactercontroller/meshes/*.mesh",
         "tests/manual/convexmesh/meshes/*.mesh"]
 precedence = "closest"
