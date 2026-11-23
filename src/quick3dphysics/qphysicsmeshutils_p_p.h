@@ -20,16 +20,51 @@
 #include <QtGui/QVector3D>
 #include <QtQuick3DUtils/private/qssgmesh_p.h>
 
+#include <optional>
+
 namespace physx {
 class PxBoxGeometry;
 class PxConvexMesh;
 class PxConvexMeshGeometry;
 class PxTriangleMesh;
+class PxTriangleMeshDesc;
 }
 
 QT_BEGIN_NAMESPACE
 
 class QQuick3DGeometry;
+
+namespace QtPhysicsMeshUtils {
+// The triangles of a mesh that a PhysX triangle mesh is cooked from. The
+// description that desc() returns points into vertices and indices, so it is
+// valid for as long as this is around and unchanged. Calling desc() needs
+// cooking/PxTriangleMeshDesc.h.
+struct Q_QUICK3DPHYSICS_EXPORT TriangleMeshDesc
+{
+    QByteArray vertices;
+    int vertexStride = 0;
+    int positionOffset = 0;
+    // Empty for a mesh without indices
+    QByteArray indices;
+    bool sixteenBitIndices = false;
+
+    physx::PxTriangleMeshDesc desc() const;
+};
+
+// The offset of the positions in each vertex of mesh, if they are three
+// 32-bit floats that fit in each vertex. Otherwise empty, with a warning.
+Q_QUICK3DPHYSICS_EXPORT std::optional<int> positionOffset(const QSSGMesh::Mesh &mesh);
+Q_QUICK3DPHYSICS_EXPORT std::optional<TriangleMeshDesc> toPhysXTriangleMeshDesc(const QSSGMesh::Mesh &mesh);
+
+// The offset of the positions in each vertex of geometry, if it holds triangles
+// whose positions are 32-bit floats that fit in each vertex. Otherwise empty,
+// with a warning.
+Q_QUICK3DPHYSICS_EXPORT std::optional<int> positionOffset(const QQuick3DGeometry *geometry);
+// The triangles of geometry, if it holds triangles whose positions are 32-bit
+// floats, and 16-bit or 32-bit indices, if any. Otherwise empty, with a warning.
+Q_QUICK3DPHYSICS_EXPORT std::optional<TriangleMeshDesc>
+toPhysXTriangleMeshDesc(const QQuick3DGeometry *geometry);
+}
 
 class QQuick3DPhysicsMesh
 {
@@ -69,7 +104,6 @@ private:
     QString m_meshPath;
     const QQuick3DGeometry *m_meshGeometry = nullptr;
     QSSGMesh::Mesh m_ssgMesh;
-    int m_posOffset = 0;
 
     physx::PxConvexMesh *m_convexMesh = nullptr;
     physx::PxTriangleMesh *m_triangleMesh = nullptr;
