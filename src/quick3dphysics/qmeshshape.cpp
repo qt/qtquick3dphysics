@@ -13,6 +13,8 @@
 #include "cooking/PxConvexMeshDesc.h"
 #include "extensions/PxDefaultStreams.h"
 
+#include <algorithm>
+
 #include <QtQml/qqml.h>
 #include <QtQml/qqmlcontext.h>
 
@@ -52,6 +54,126 @@ static bool isValidPositionLayout(int offset, int stride, qsizetype bufferSize)
         return false;
     }
     return true;
+}
+
+std::optional<int> QtPhysicsMeshUtils::positionOffset(const QQuick3DGeometry *geometry)
+{
+    if (geometry->primitiveType() != QQuick3DGeometry::PrimitiveType::Triangles) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry primitive type, must be Triangles. ";
+        return std::nullopt;
+    }
+
+    if (geometry->vertexData().isEmpty()) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, vertexData is empty. ";
+        return std::nullopt;
+    }
+
+    QQuick3DGeometry::Attribute position;
+    if (!attributeBySemantic(geometry, QQuick3DGeometry::Attribute::PositionSemantic, &position)) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, no position attribute found.";
+        return std::nullopt;
+    }
+    if (position.componentType != QQuick3DGeometry::Attribute::F32Type) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, positions must be 32-bit floats.";
+        return std::nullopt;
+    }
+
+    if (!isValidPositionLayout(position.offset, geometry->stride(), geometry->vertexData().size()))
+        return std::nullopt;
+    return position.offset;
+}
+
+physx::PxTriangleMeshDesc QtPhysicsMeshUtils::TriangleMeshDesc::desc() const
+{
+    physx::PxTriangleMeshDesc result;
+    result.points.count = vertices.size() / vertexStride;
+    result.points.stride = vertexStride;
+    result.points.data = vertices.constData() + positionOffset;
+
+    if (!indices.isEmpty()) {
+        const qsizetype indexSize = sixteenBitIndices ? sizeof(quint16) : sizeof(quint32);
+        if (sixteenBitIndices)
+            result.flags |= physx::PxMeshFlag::e16_BIT_INDICES;
+        result.triangles.data = indices.constData();
+        result.triangles.stride = indexSize * 3;
+        result.triangles.count = indices.size() / result.triangles.stride;
+    }
+    return result;
+}
+
+std::optional<int> QtPhysicsMeshUtils::positionOffset(const QSSGMesh::Mesh &mesh)
+{
+    const auto vertexBuffer = mesh.vertexBuffer();
+    const auto position = std::find_if(vertexBuffer.entries.cbegin(), vertexBuffer.entries.cend(),
+                                       [](const auto &entry) { return entry.name == "attr_pos"; });
+    if (position == vertexBuffer.entries.cend()
+        || position->componentType != QSSGMesh::Mesh::ComponentType::Float32
+        || position->componentCount != 3) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, positions must be three 32-bit floats";
+        return std::nullopt;
+    }
+    if (!isValidPositionLayout(position->offset, vertexBuffer.stride, vertexBuffer.data.size()))
+        return std::nullopt;
+    return position->offset;
+}
+
+std::optional<QtPhysicsMeshUtils::TriangleMeshDesc>
+QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(const QSSGMesh::Mesh &mesh)
+{
+    const auto posOffset = positionOffset(mesh);
+    if (!posOffset)
+        return std::nullopt;
+
+    TriangleMeshDesc triangles;
+    triangles.vertices = mesh.vertexBuffer().data;
+    triangles.vertexStride = mesh.vertexBuffer().stride;
+    triangles.positionOffset = *posOffset;
+
+    const auto indexBuffer = mesh.indexBuffer();
+    if (indexBuffer.data.isEmpty())
+        return triangles;
+
+    if (indexBuffer.componentType == QSSGMesh::Mesh::ComponentType::UnsignedInt16) {
+        triangles.sixteenBitIndices = true;
+    } else if (indexBuffer.componentType != QSSGMesh::Mesh::ComponentType::UnsignedInt32) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, unsupported index type";
+        return std::nullopt;
+    }
+    triangles.indices = indexBuffer.data;
+    return triangles;
+}
+
+std::optional<QtPhysicsMeshUtils::TriangleMeshDesc>
+QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(const QQuick3DGeometry *geometry)
+{
+    const auto posOffset = positionOffset(geometry);
+    if (!posOffset)
+        return std::nullopt;
+
+    QtPhysicsMeshUtils::TriangleMeshDesc triangles;
+    triangles.vertices = geometry->vertexData();
+    triangles.vertexStride = geometry->stride();
+    triangles.positionOffset = *posOffset;
+
+    const QByteArray indices = geometry->indexData();
+    if (indices.isEmpty())
+        return triangles;
+
+    QQuick3DGeometry::Attribute indexAttribute;
+    if (!attributeBySemantic(geometry, QQuick3DGeometry::Attribute::IndexSemantic,
+                             &indexAttribute)) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, index data present but no "
+                      "index attribute found.";
+        return std::nullopt;
+    }
+    if (indexAttribute.componentType == QQuick3DGeometry::Attribute::U16Type) {
+        triangles.sixteenBitIndices = true;
+    } else if (indexAttribute.componentType != QQuick3DGeometry::Attribute::U32Type) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, indices must be 16-bit or 32-bit.";
+        return std::nullopt;
+    }
+    triangles.indices = indices;
+    return triangles;
 }
 
 QQuick3DPhysicsMesh::~QQuick3DPhysicsMesh()
@@ -127,9 +249,10 @@ physx::PxConvexMesh *QQuick3DPhysicsMesh::convexMeshQmlSource()
     if (!m_ssgMesh.isValid())
         return nullptr;
 
-    const int vStride = m_ssgMesh.vertexBuffer().stride;
-    if (!isValidPositionLayout(m_posOffset, vStride, m_ssgMesh.vertexBuffer().data.size()))
+    const auto posOffset = QtPhysicsMeshUtils::positionOffset(m_ssgMesh);
+    if (!posOffset)
         return nullptr;
+    const int vStride = m_ssgMesh.vertexBuffer().stride;
     const int vCount = m_ssgMesh.vertexBuffer().data.size() / vStride;
 
     qCDebug(lcQuick3dPhysics) << "prepare cooking" << vCount << "verts";
@@ -137,7 +260,7 @@ physx::PxConvexMesh *QQuick3DPhysicsMesh::convexMeshQmlSource()
     physx::PxConvexMeshDesc convexDesc;
     convexDesc.points.count = vCount;
     convexDesc.points.stride = vStride;
-    convexDesc.points.data = m_ssgMesh.vertexBuffer().data.constData() + m_posOffset;
+    convexDesc.points.data = m_ssgMesh.vertexBuffer().data.constData() + *posOffset;
     convexDesc.flags = physx::PxConvexFlag::eCOMPUTE_CONVEX;
 
     // NOTE: Since we are making a mesh for the convex hull and are only
@@ -162,35 +285,17 @@ physx::PxConvexMesh *QQuick3DPhysicsMesh::convexMeshQmlSource()
 
 physx::PxConvexMesh *QQuick3DPhysicsMesh::convexMeshGeometrySource()
 {
-    auto vertexBuffer = m_meshGeometry->vertexData();
-
-    if (m_meshGeometry->primitiveType() != QQuick3DGeometry::PrimitiveType::Triangles) {
-        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry primitive type, must be Triangles. ";
+    const auto posOffset = QtPhysicsMeshUtils::positionOffset(m_meshGeometry);
+    if (!posOffset)
         return nullptr;
-    }
-
-    if (!vertexBuffer.size()) {
-        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, vertexData is empty. ";
-        return nullptr;
-    }
-
-    QQuick3DGeometry::Attribute vertexAttribute;
-    if (!attributeBySemantic(m_meshGeometry, QQuick3DGeometry::Attribute::PositionSemantic,
-                             &vertexAttribute)) {
-        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, no position attribute found.";
-        return nullptr;
-    }
-    Q_ASSERT(vertexAttribute.componentType == QQuick3DGeometry::Attribute::F32Type);
-
+    const QByteArray vertexBuffer = m_meshGeometry->vertexData();
     const auto stride = m_meshGeometry->stride();
-    if (!isValidPositionLayout(vertexAttribute.offset, stride, vertexBuffer.size()))
-        return nullptr;
     const auto numVertices = vertexBuffer.size() / stride;
 
     physx::PxConvexMeshDesc convexDesc;
     convexDesc.points.count = numVertices;
     convexDesc.points.stride = stride;
-    convexDesc.points.data = vertexBuffer.constData() + vertexAttribute.offset;
+    convexDesc.points.data = vertexBuffer.constData() + *posOffset;
     convexDesc.flags = physx::PxConvexFlag::eCOMPUTE_CONVEX;
 
     // NOTE: Since we are making a mesh for the convex hull and are only
@@ -228,43 +333,14 @@ physx::PxTriangleMesh *QQuick3DPhysicsMesh::triangleMeshQmlSource()
     if (!m_ssgMesh.isValid())
         return nullptr;
 
-    auto vertexBuffer = m_ssgMesh.vertexBuffer().data;
-
-    const int posOffset = m_posOffset;
-    const auto stride =  m_ssgMesh.vertexBuffer().stride;
-    if (!isValidPositionLayout(posOffset, stride, vertexBuffer.size()))
+    const auto triangles = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(m_ssgMesh);
+    if (!triangles)
         return nullptr;
-    const auto numVertices = vertexBuffer.size() / stride;
-
-    physx::PxTriangleMeshDesc triangleDesc;
-    triangleDesc.points.count = numVertices;
-    triangleDesc.points.stride = stride;
-    triangleDesc.points.data = vertexBuffer.constData() + posOffset;
-
-    auto indexBuffer = m_ssgMesh.indexBuffer().data;
-    if (indexBuffer.size()) {
-        const bool u16IndexType =
-                m_ssgMesh.indexBuffer().componentType == QSSGMesh::Mesh::ComponentType::UnsignedInt16;
-
-        Q_ASSERT(m_ssgMesh.indexBuffer().componentType
-                         == QSSGMesh::Mesh::ComponentType::UnsignedInt16
-                 || m_ssgMesh.indexBuffer().componentType
-                         == QSSGMesh::Mesh::ComponentType::UnsignedInt32);
-
-        triangleDesc.triangles.data = indexBuffer.constData();
-        if (u16IndexType) {
-            triangleDesc.flags.set(physx::PxMeshFlag::e16_BIT_INDICES);
-            triangleDesc.triangles.stride = sizeof(quint16) * 3;
-        } else {
-            triangleDesc.triangles.stride = sizeof(quint32) * 3;
-        }
-        triangleDesc.triangles.count = indexBuffer.size() / triangleDesc.triangles.stride;
-    }
 
     physx::PxDefaultMemoryOutputStream buf;
     physx::PxTriangleMeshCookingResult::Enum result;
     const auto cooking = QPhysicsWorld::getCooking();
-    if (cooking && cooking->cookTriangleMesh(triangleDesc, buf, &result)) {
+    if (cooking && cooking->cookTriangleMesh(triangles->desc(), buf, &result)) {
         auto size = buf.getSize();
         auto *data = buf.getData();
         physx::PxDefaultMemoryInputData input(data, size);
@@ -281,66 +357,14 @@ physx::PxTriangleMesh *QQuick3DPhysicsMesh::triangleMeshQmlSource()
 
 physx::PxTriangleMesh *QQuick3DPhysicsMesh::triangleMeshGeometrySource()
 {
-    auto vertexBuffer = m_meshGeometry->vertexData();
-
-    if (m_meshGeometry->primitiveType() != QQuick3DGeometry::PrimitiveType::Triangles) {
-        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry primitive type, must be Triangles. ";
+    const auto triangles = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(m_meshGeometry);
+    if (!triangles)
         return nullptr;
-    }
-
-    if (!vertexBuffer.size()) {
-        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, vertexData is empty. ";
-        return nullptr;
-    }
-
-    QQuick3DGeometry::Attribute vertexAttribute;
-    if (!attributeBySemantic(m_meshGeometry, QQuick3DGeometry::Attribute::PositionSemantic,
-                             &vertexAttribute)) {
-        qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, no position attribute found.";
-        return nullptr;
-    }
-    Q_ASSERT(vertexAttribute.componentType == QQuick3DGeometry::Attribute::F32Type);
-
-    const int posOffset = vertexAttribute.offset;
-    const auto stride = m_meshGeometry->stride();
-    if (!isValidPositionLayout(posOffset, stride, vertexBuffer.size()))
-        return nullptr;
-    const auto numVertices = vertexBuffer.size() / stride;
-
-    physx::PxTriangleMeshDesc triangleDesc;
-    triangleDesc.points.count = numVertices;
-    triangleDesc.points.stride = stride;
-    triangleDesc.points.data = vertexBuffer.constData() + posOffset;
-
-    auto indexBuffer = m_meshGeometry->indexData();
-    if (indexBuffer.size()) {
-        QQuick3DGeometry::Attribute indexAttribute;
-        if (!attributeBySemantic(m_meshGeometry, QQuick3DGeometry::Attribute::IndexSemantic,
-                                 &indexAttribute)) {
-            qWarning() << "QQuick3DPhysicsMesh: Invalid geometry, index data present but no "
-                          "index attribute found.";
-            return nullptr;
-        }
-        const bool u16IndexType =
-                indexAttribute.componentType == QQuick3DGeometry::Attribute::U16Type;
-
-        Q_ASSERT(indexAttribute.componentType == QQuick3DGeometry::Attribute::U16Type
-                 || indexAttribute.componentType == QQuick3DGeometry::Attribute::U32Type);
-
-        triangleDesc.triangles.data = indexBuffer.constData();
-        if (u16IndexType) {
-            triangleDesc.flags.set(physx::PxMeshFlag::e16_BIT_INDICES);
-            triangleDesc.triangles.stride = sizeof(quint16) * 3;
-        } else {
-            triangleDesc.triangles.stride = sizeof(quint32) * 3;
-        }
-        triangleDesc.triangles.count = indexBuffer.size() / triangleDesc.triangles.stride;
-    }
 
     physx::PxDefaultMemoryOutputStream buf;
     physx::PxTriangleMeshCookingResult::Enum result;
     const auto cooking = QPhysicsWorld::getCooking();
-    if (cooking && cooking->cookTriangleMesh(triangleDesc, buf, &result)) {
+    if (cooking && cooking->cookTriangleMesh(triangles->desc(), buf, &result)) {
         auto size = buf.getSize();
         auto *data = buf.getData();
         physx::PxDefaultMemoryInputData input(data, size);
@@ -381,9 +405,6 @@ void QQuick3DPhysicsMesh::loadSsgMesh()
     for (auto &v : m_ssgMesh.vertexBuffer().entries) {
         qCDebug(lcQuick3dPhysics) << "  attr" << v.name << compTypes[int(v.componentType)] << "cc"
                                   << v.componentCount << "offs" << v.offset;
-        Q_ASSERT(v.componentType == QSSGMesh::Mesh::ComponentType::Float32);
-        if (v.name == "attr_pos")
-            m_posOffset = v.offset;
     }
 
     if (m_ssgMesh.isValid()) {
@@ -392,32 +413,6 @@ void QQuick3DPhysicsMesh::loadSsgMesh()
                                   << sub.bounds.min << sub.bounds.max << "offset" << sub.offset;
     }
 
-#if 0 // EXTRA_DEBUG
-
-    int iStride = m_ssgMesh.indexBuffer().componentType == QSSGMesh::Mesh::ComponentType::UnsignedInt16 ? 2 : 4;
-    int vStride = m_ssgMesh.vertexBuffer().stride;
-    qDebug() << "IDX" << compTypes[int(m_ssgMesh.indexBuffer().componentType)] << m_ssgMesh.indexBuffer().data.size() / iStride;
-    const auto ib = m_ssgMesh.indexBuffer().data;
-    const auto vb = m_ssgMesh.vertexBuffer().data;
-
-    auto getPoint = [&vb, vStride, this](int idx) -> QVector3D {
-        auto *vp = vb.constData() + vStride * idx + m_posOffset;
-        return *reinterpret_cast<const QVector3D *>(vp);
-        return {};
-    };
-
-    if (iStride == 2) {
-
-    } else {
-        auto *ip = reinterpret_cast<const uint32_t *>(ib.data());
-        int n = ib.size() / iStride;
-        for (int i = 0; i < qMin(50,n); i += 3) {
-
-            qDebug() << "    " << ip [i] << ip[i+1] << ip[i+2] << " --- "
-                     << getPoint(ip[i]) << getPoint(ip[i+1]) << getPoint(ip[i+2]);
-        }
-    }
-#endif
     if (!m_ssgMesh.isValid())
         qCWarning(lcQuick3dPhysics) << "Could not read mesh from" << m_meshPath;
 }

@@ -7,6 +7,7 @@
 
 #include <QtQuick3DUtils/private/qssgmesh_p.h>
 #include <QtQuick3DPhysics/private/qcacheutils_p.h>
+#include <QtQuick3DPhysics/private/qphysicsmeshutils_p_p.h>
 
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -37,36 +38,25 @@ bool cookMeshes(const QString &inputPath, QSSGMesh::Mesh &mesh, physx::PxCooking
 {
     Q_ASSERT(cooking);
 
+    const auto posOffset = QtPhysicsMeshUtils::positionOffset(mesh);
+    if (!posOffset) {
+        std::cerr << "Error: could not read the positions of mesh '" << inputPath.toStdString() << "'." << std::endl;
+        return false;
+    }
+
     const int vStride = mesh.vertexBuffer().stride;
     const int vCount = mesh.vertexBuffer().data.size() / vStride;
     const auto *vd = mesh.vertexBuffer().data.constData();
 
-    const int iStride = mesh.indexBuffer().componentType == QSSGMesh::Mesh::ComponentType::UnsignedInt16 ? 2 : 4;
-    const int iCount = mesh.indexBuffer().data.size() / iStride;
-
-    int m_posOffset = 0;
-
-    for (auto &v : mesh.vertexBuffer().entries) {
-        Q_ASSERT(v.componentType == QSSGMesh::Mesh::ComponentType::Float32);
-        if (v.name == "attr_pos")
-            m_posOffset = v.offset;
-    }
-
     { // Triangle mesh
-        physx::PxTriangleMeshCookingResult::Enum result;
-        physx::PxTriangleMeshDesc triangleDesc;
-        triangleDesc.points.count = vCount;
-        triangleDesc.points.stride = vStride;
-        triangleDesc.points.data = vd + m_posOffset;
-
-        triangleDesc.flags = {}; //??? physx::PxMeshFlag::eFLIPNORMALS or
-                                 // physx::PxMeshFlag::e16_BIT_INDICES
-        triangleDesc.triangles.count = iCount / 3;
-        triangleDesc.triangles.stride = iStride * 3;
-        triangleDesc.triangles.data = mesh.indexBuffer().data.constData();
+        const auto triangles = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh);
+        if (!triangles) {
+            std::cerr << "Error: could not read triangle mesh '" << inputPath.toStdString() << "'." << std::endl;
+            return false;
+        }
 
         physx::PxDefaultMemoryOutputStream buf;
-        if (!cooking->cookTriangleMesh(triangleDesc, buf, &result)) {
+        if (!cooking->cookTriangleMesh(triangles->desc(), buf)) {
             std::cerr << "Error: could not cook triangle mesh '" << inputPath.toStdString() << "'." << std::endl;
             return false;
         }
@@ -94,7 +84,7 @@ bool cookMeshes(const QString &inputPath, QSSGMesh::Mesh &mesh, physx::PxCooking
         QVector<physx::PxVec3> verts;
 
         for (int i = 0; i < vCount; ++i) {
-            auto *vp = reinterpret_cast<const QVector3D *>(vd + vStride * i + m_posOffset);
+            auto *vp = reinterpret_cast<const QVector3D *>(vd + vStride * i + *posOffset);
             verts << physx::PxVec3 { vp->x(), vp->y(), vp->z() };
         }
 
