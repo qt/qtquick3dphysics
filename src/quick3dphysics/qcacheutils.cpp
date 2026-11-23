@@ -21,6 +21,20 @@ enum class CacheGeometry { TriangleMesh, ConvexMesh, HeightField };
 
 static QString MESH_CACHE_PATH = qEnvironmentVariable("QT_PHYSICS_CACHE_PATH");
 
+// Mixed into the hash of the input file stored in a cache file. Bump it
+// whenever the geometry cooked from the same input changes, so that caches
+// written by an earlier version are cooked again instead of being used. That
+// applies to every kind of cache, not only the kind whose geometry changed.
+// 1: Levels of detail are left out of triangle meshes.
+static constexpr size_t CACHE_VERSION = 1;
+
+static uint64_t inputFileHash(const uchar *data, qint64 size)
+{
+    // The seed has to be 0: qHash() mixes the random per-process seed into
+    // any other, so the hash would differ between runs.
+    return qHashMulti(0, QByteArrayView(data, size), CACHE_VERSION);
+}
+
 static QString getCachedFilename(const QString &filePath, CacheGeometry geom)
 {
     const char *extension = "unknown_physx";
@@ -90,7 +104,7 @@ static void readCachedMesh(const QString &meshFilename, physx::PxPhysics &physic
         qWarning() << "Could not map" << meshFilename;
         return;
     }
-    uint64_t meshHash = qHash(QByteArrayView(meshData, meshFile.size()));
+    uint64_t meshHash = inputFileHash(meshData, meshFile.size());
 
     if (cacheHash != meshHash)
         return; // hash is different, need to re-cook
@@ -156,7 +170,7 @@ static void writeCachedMesh(const QString &meshFilename, physx::PxDefaultMemoryO
         qWarning() << "Could not map" << meshFilename;
         return;
     }
-    uint64_t meshHash = qHash(QByteArrayView(meshData, meshFile.size()));
+    uint64_t meshHash = inputFileHash(meshData, meshFile.size());
 
     cacheFile.write(reinterpret_cast<char *>(&meshHash), sizeof(uint64_t));
     cacheFile.write(reinterpret_cast<char *>(buf.getData()), buf.getSize());

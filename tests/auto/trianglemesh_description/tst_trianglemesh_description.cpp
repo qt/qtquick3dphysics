@@ -32,6 +32,9 @@ private slots:
     void describeGeometry();
     void rejectsInvalidGeometry_data();
     void rejectsInvalidGeometry();
+    void rejectsTooManySubsetIndices();
+    void rejectsSubsetOutsideIndexBuffer();
+    void leavesOutIncompleteTriangle();
 };
 
 // Builds a mesh with the given positions, indices and subsets. A normal comes
@@ -76,13 +79,15 @@ static QSSGMesh::Mesh makeMesh(const QList<QVector3D> &positions, const QList<qu
                                          subsets);
 }
 
-static QSSGMesh::AssetMeshSubset makeSubset(quint32 offset, quint32 count)
+static QSSGMesh::AssetMeshSubset makeSubset(quint32 offset, quint32 count,
+                                            const QList<QSSGMesh::Mesh::Lod> &lods = {})
 {
     QSSGMesh::AssetMeshSubset subset;
     subset.name = u"subset"_s;
     subset.offset = offset;
     subset.count = count;
     subset.boundsPositionEntryIndex = 1;
+    subset.lods = lods;
     return subset;
 }
 
@@ -132,6 +137,27 @@ static void fillGeometry(QQuick3DGeometry *geometry, const QList<QVector3D> &pos
     geometry->addAttribute(QQuick3DGeometry::Attribute::IndexSemantic, 0, *indexType);
 }
 
+// The corners of a square, 2 * halfSize wide, centred at x at height y
+static QList<QVector3D> square(float x, float y, float halfSize)
+{
+    return { { x - halfSize, y, -halfSize }, { x + halfSize, y, -halfSize },
+             { x + halfSize, y, halfSize }, { x - halfSize, y, halfSize } };
+}
+
+// The indices of the two triangles of a square whose corners start at first
+static QList<quint32> squareIndices(quint32 first)
+{
+    return { first, first + 2, first + 1, first, first + 3, first + 2 };
+}
+
+static QList<QVector3D> cornersOf(const QList<QVector3D> &positions, const QList<quint32> &indices)
+{
+    QList<QVector3D> corners;
+    for (const quint32 index : indices)
+        corners.push_back(positions[index]);
+    return corners;
+}
+
 // The corners of the described triangles, three per triangle, read the way PhysX
 // reads them.
 static QList<QVector3D> describedCorners(const physx::PxTriangleMeshDesc &desc)
@@ -171,6 +197,54 @@ void tst_TriangleMeshDescription::describe_data()
     QTest::newRow("32-bit indices")
             << makeMesh(quadPositions, quadIndices, IndexType::UnsignedInt32, { makeSubset(0, 6) })
             << quadCorners;
+
+    // A level of detail is laid out as the asset importers write it: its indices
+    // come before the full detail ones of its subset in the index buffer. Here it is
+    // a square at y = 10, above the full detail one, which must be all that is
+    // described.
+    {
+        const QList<QVector3D> positions = square(0, 0, 50) + square(0, 10, 50);
+        const QList<quint32> lodIndices = squareIndices(4);
+        const QList<quint32> fullIndices = squareIndices(0);
+        const auto subset = makeSubset(6, 6, { { 6, 0, 1.0f } });
+        const QList<QVector3D> corners = cornersOf(positions, fullIndices);
+        QTest::newRow("16-bit indices, level of detail")
+                << makeMesh(positions, lodIndices + fullIndices, IndexType::UnsignedInt16,
+                            { subset })
+                << corners;
+        QTest::newRow("32-bit indices, level of detail")
+                << makeMesh(positions, lodIndices + fullIndices, IndexType::UnsignedInt32,
+                            { subset })
+                << corners;
+    }
+
+    // Two subsets with a level of detail each, so that the level of detail of the
+    // second one lies between the full detail indices of the two.
+    {
+        const QList<QVector3D> positions = square(-35, 0, 25) + square(-35, 10, 25)
+                + square(35, 0, 25) + square(35, 10, 25);
+        const QList<quint32> indices = squareIndices(4) + squareIndices(0)
+                + squareIndices(12) + squareIndices(8);
+        const QList<QVector3D> corners = cornersOf(positions, squareIndices(0) + squareIndices(8));
+        QTest::newRow("two subsets, levels of detail")
+                << makeMesh(positions, indices, IndexType::UnsignedInt32,
+                            { makeSubset(6, 6, { { 6, 0, 1.0f } }),
+                              makeSubset(18, 6, { { 6, 12, 1.0f } }) })
+                << corners;
+    }
+
+    // Only the second subset has a level of detail, which lies between the full
+    // detail indices of the two. The first subset is still described.
+    {
+        const QList<QVector3D> positions = square(-35, 0, 25) + square(35, 0, 25)
+                + square(35, 10, 25);
+        const QList<quint32> indices = squareIndices(0) + squareIndices(8) + squareIndices(4);
+        const QList<QVector3D> corners = cornersOf(positions, squareIndices(0) + squareIndices(4));
+        QTest::newRow("two subsets, level of detail on one")
+                << makeMesh(positions, indices, IndexType::UnsignedInt32,
+                            { makeSubset(0, 6), makeSubset(12, 6, { { 6, 6, 1.0f } }) })
+                << corners;
+    }
 }
 
 void tst_TriangleMeshDescription::describe()
@@ -424,6 +498,59 @@ void tst_TriangleMeshDescription::rejectsInvalidGeometry()
     }
     QTest::ignoreMessage(QtWarningMsg, warning);
     QVERIFY(!QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(&geometry));
+}
+
+// The subsets of a valid mesh do not overlap, so together they never take more
+// indices than the index buffer holds. A mesh whose subsets do is rejected,
+// rather than having its index buffer copied once per subset.
+void tst_TriangleMeshDescription::rejectsTooManySubsetIndices()
+{
+    const QList<QVector3D> positions = square(0, 0, 50) + square(0, 10, 50);
+    const QList<quint32> indices = squareIndices(4) + squareIndices(0);
+    const auto wholeBuffer = makeSubset(0, 12, { { 6, 0, 1.0f } });
+    const QSSGMesh::Mesh mesh = makeMesh(positions, indices, IndexType::UnsignedInt16,
+                                         { wholeBuffer, wholeBuffer });
+    QVERIFY(mesh.isValid());
+
+    QTest::ignoreMessage(QtWarningMsg,
+                         "QQuick3DPhysicsMesh: Invalid mesh, its subsets take more indices than "
+                         "the index buffer holds");
+    QVERIFY(!QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh));
+}
+
+void tst_TriangleMeshDescription::rejectsSubsetOutsideIndexBuffer()
+{
+    const QList<QVector3D> positions = square(0, 0, 50) + square(0, 10, 50);
+    const QList<quint32> indices = squareIndices(4) + squareIndices(0);
+    const QSSGMesh::Mesh mesh = makeMesh(positions, indices, IndexType::UnsignedInt32,
+                                         { makeSubset(9, 6, { { 6, 0, 1.0f } }) });
+    QVERIFY(mesh.isValid());
+
+    QTest::ignoreMessage(QtWarningMsg,
+                         QRegularExpression(u"Invalid mesh, subset .* is outside the index buffer"_s));
+    QVERIFY(!QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh));
+}
+
+// A subset whose count is not a multiple of three ends with an incomplete
+// triangle. It is left out, so that the triangles of the next subset stay whole.
+void tst_TriangleMeshDescription::leavesOutIncompleteTriangle()
+{
+    const QList<QVector3D> positions = square(-35, 0, 25) + square(-35, 10, 25)
+            + square(35, 0, 25) + square(35, 10, 25);
+    const QList<quint32> indices = squareIndices(4) + squareIndices(0) + QList<quint32>{ 0 }
+            + squareIndices(12) + squareIndices(8);
+    const QSSGMesh::Mesh mesh = makeMesh(positions, indices, IndexType::UnsignedInt32,
+                                         { makeSubset(6, 7, { { 6, 0, 1.0f } }),
+                                           makeSubset(19, 6, { { 6, 13, 1.0f } }) });
+    QVERIFY(mesh.isValid());
+
+    QTest::ignoreMessage(QtWarningMsg,
+                         QRegularExpression(u"Invalid mesh, subset .* incomplete triangle"_s));
+    const auto triangles = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh);
+    QVERIFY(triangles);
+    QVERIFY(triangles->desc().isValid());
+    QCOMPARE(describedCorners(triangles->desc()),
+             cornersOf(positions, squareIndices(0) + squareIndices(8)));
 }
 
 QTEST_APPLESS_MAIN(tst_TriangleMeshDescription)
