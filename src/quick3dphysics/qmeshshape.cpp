@@ -118,6 +118,54 @@ std::optional<int> QtPhysicsMeshUtils::positionOffset(const QSSGMesh::Mesh &mesh
     return position->offset;
 }
 
+// The indices of the full detail triangles of a mesh. A mesh with levels of
+// detail keeps the indices of its simplified levels in the same index buffer,
+// and only the [offset, offset + count) range of each subset holds the full
+// detail ones, so collect those ranges. Empty, with a warning, for an invalid
+// mesh.
+static QByteArray fullDetailIndices(const QSSGMesh::Mesh &mesh, qsizetype indexSize)
+{
+    const QByteArray data = mesh.indexBuffer().data;
+    const auto subsets = mesh.subsets();
+
+    // Without levels of detail all indices are full detail ones, so the
+    // buffer is used as it is.
+    const bool hasLods = std::any_of(subsets.cbegin(), subsets.cend(),
+                                     [](const auto &subset) { return !subset.lods.isEmpty(); });
+    if (!hasLods)
+        return data;
+
+    QByteArray result;
+    for (const auto &subset : subsets) {
+        // Keep whole triangles so that the next subset's triangles stay aligned.
+        if (subset.count % 3 != 0) {
+            qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, subset" << subset.name
+                       << "ends with an incomplete triangle, which is left out";
+        }
+        const quint64 count = subset.count - subset.count % 3;
+        const quint64 begin = quint64(subset.offset) * indexSize;
+        const quint64 size = count * indexSize;
+        if (begin + size > quint64(data.size())) {
+            qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, subset" << subset.name
+                       << "is outside the index buffer";
+            return {};
+        }
+        // The subsets of a valid mesh do not overlap, so together they never
+        // take more indices than the index buffer holds. Checking that bounds
+        // what a malformed mesh can make this allocate.
+        if (quint64(result.size()) + size > quint64(data.size())) {
+            qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, its subsets take more indices than "
+                          "the index buffer holds";
+            return {};
+        }
+        result.append(data.constData() + begin, qsizetype(size));
+    }
+
+    if (result.isEmpty())
+        qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, its subsets hold no triangles";
+    return result;
+}
+
 std::optional<QtPhysicsMeshUtils::TriangleMeshDesc>
 QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(const QSSGMesh::Mesh &mesh)
 {
@@ -140,7 +188,10 @@ QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(const QSSGMesh::Mesh &mesh)
         qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, unsupported index type";
         return std::nullopt;
     }
-    triangles.indices = indexBuffer.data;
+    triangles.indices = fullDetailIndices(mesh, triangles.sixteenBitIndices ? sizeof(quint16)
+                                                                            : sizeof(quint32));
+    if (triangles.indices.isEmpty())
+        return std::nullopt;
     return triangles;
 }
 
