@@ -409,6 +409,13 @@ void QPhysXCharacterController::sync(float deltaTime,
     }
 }
 
+std::optional<QVector3D> QPhysXCharacterController::simulatedPosition() const
+{
+    if (!controller)
+        return std::nullopt;
+    return QPhysicsUtils::toQtType(physx::toVec3(controller->getPosition()));
+}
+
 QPhysicsMaterial *QPhysXCharacterController::qtMaterial() const
 {
     return static_cast<QCharacterController *>(frontendNode)->physicsMaterial();
