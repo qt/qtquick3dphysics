@@ -19,6 +19,10 @@
 #include "qabstractphysxnode_p.h"
 #include "qtconfigmacros.h"
 
+#include <QtGui/QVector3D>
+
+#include <optional>
+
 namespace physx {
 class PxCapsuleController;
 }
@@ -41,6 +45,10 @@ public:
     DebugDrawBodyType getDebugDrawBodyType() override;
     void detachFrontend() override;
     void updateFilters(QPhysXWorld *physX) override;
+
+    // Where PhysX has the controller, in scene space. The frontend only
+    // catches up with it in sync().
+    std::optional<QVector3D> simulatedPosition() const;
 
 private:
     void applyFilterData();

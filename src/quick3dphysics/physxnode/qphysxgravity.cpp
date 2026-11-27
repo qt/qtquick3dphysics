@@ -5,6 +5,7 @@
 #include "qphysxgravity_p.h"
 
 #include "physxnode/qphysxactorbody_p.h"
+#include "physxnode/qphysxcharactercontroller_p.h"
 #include "qcharactercontroller_p.h"
 #include "qdynamicrigidbody_p.h"
 #include "qphysicsutils_p.h"
@@ -51,7 +52,11 @@ void QPhysXGravity::apply(const QPhysicsGravity &gravity, QPhysicsGravity::Targe
         // A controller is not moved by forces: it integrates its gravity
         // itself in getDisplacement(), during its sync() later this frame.
         auto *character = static_cast<QCharacterController *>(node);
-        if (const auto accel = gravity.accelerationAt(character->scenePosition()))
+        // Use simulatedPosition() since scenePosition() is one frame behind.
+        const QVector3D position =
+                static_cast<QPhysXCharacterController *>(backend)->simulatedPosition().value_or(
+                        character->scenePosition());
+        if (const auto accel = gravity.accelerationAt(position))
             character->addEnvironmentGravity(*accel);
         return;
     }

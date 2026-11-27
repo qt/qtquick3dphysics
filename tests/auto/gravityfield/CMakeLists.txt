@@ -17,6 +17,8 @@ qt_internal_add_test(${PROJECT_NAME}
     TESTDATA
         tst_gravityfield.qml
         tst_gravityfield_character.qml
+        tst_gravityfield_character_position.qml
+        tst_gravityfield_character_running.qml
         tst_gravityfield_compose.qml
         tst_gravityfield_directional.qml
         tst_gravityfield_lifetime.qml
