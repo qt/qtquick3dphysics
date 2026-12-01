@@ -58,8 +58,8 @@ protected:
     void setJointProperties() final;
 
 private:
-    float m_angularLimitLower = -M_PI_2;
-    float m_angularLimitUpper = M_PI_2;
+    float m_angularLimitLower = -float(M_PI_2);
+    float m_angularLimitUpper = float(M_PI_2);
     bool m_enableAngularLimit = false;
 };
 
