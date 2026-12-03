@@ -169,6 +169,13 @@ static QByteArray fullDetailIndices(const QSSGMesh::Mesh &mesh, qsizetype indexS
 std::optional<QtPhysicsMeshUtils::TriangleMeshDesc>
 QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(const QSSGMesh::Mesh &mesh)
 {
+    // The indices are read as a list of triangles, which would turn strips,
+    // fans, lines and points into garbage.
+    if (mesh.drawMode() != QSSGMesh::Mesh::DrawMode::Triangles) {
+        qWarning() << "QQuick3DPhysicsMesh: Invalid mesh, draw mode must be triangles";
+        return std::nullopt;
+    }
+
     const auto posOffset = positionOffset(mesh);
     if (!posOffset)
         return std::nullopt;

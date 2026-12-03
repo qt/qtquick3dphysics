@@ -14,6 +14,7 @@ using namespace Qt::StringLiterals;
 
 using IndexType = QSSGMesh::Mesh::ComponentType;
 using GeometryType = QQuick3DGeometry::Attribute::ComponentType;
+using DrawMode = QSSGMesh::Mesh::DrawMode;
 
 // The triangle mesh description that both the module and the cooker tool cook,
 // from a .mesh file, into a PhysX triangle mesh.
@@ -32,6 +33,8 @@ private slots:
     void describeGeometry();
     void rejectsInvalidGeometry_data();
     void rejectsInvalidGeometry();
+    void rejectsOtherDrawModes_data();
+    void rejectsOtherDrawModes();
     void rejectsTooManySubsetIndices();
     void rejectsSubsetOutsideIndexBuffer();
     void leavesOutIncompleteTriangle();
@@ -498,6 +501,66 @@ void tst_TriangleMeshDescription::rejectsInvalidGeometry()
     }
     QTest::ignoreMessage(QtWarningMsg, warning);
     QVERIFY(!QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(&geometry));
+}
+
+void tst_TriangleMeshDescription::rejectsOtherDrawModes_data()
+{
+    QTest::addColumn<DrawMode>("drawMode");
+    QTest::addColumn<bool>("accepted");
+
+    QTest::newRow("triangles") << DrawMode::Triangles << true;
+    QTest::newRow("triangle strip") << DrawMode::TriangleStrip << false;
+    QTest::newRow("triangle fan") << DrawMode::TriangleFan << false;
+    QTest::newRow("lines") << DrawMode::Lines << false;
+    QTest::newRow("points") << DrawMode::Points << false;
+}
+
+// The indices are read as a list of triangles, so a mesh with any other draw
+// mode would be cooked as garbage. The importers only write triangles, but the
+// file format, and a mesh made from a QQuick3DGeometry, can hold the others.
+void tst_TriangleMeshDescription::rejectsOtherDrawModes()
+{
+    QFETCH(DrawMode, drawMode);
+    QFETCH(bool, accepted);
+
+    const QList<QVector3D> positions = square(0, 0, 50);
+    const QSSGMesh::Mesh triangles = makeMesh(positions, squareIndices(0),
+                                              IndexType::UnsignedInt32, { makeSubset(0, 6) });
+
+    // fromAssetData() takes no draw mode, so runtime data is how this test makes a
+    // mesh with another one
+    QSSGMesh::RuntimeMeshData data;
+    data.m_vertexBuffer = triangles.vertexBuffer().data;
+    data.m_stride = triangles.vertexBuffer().stride;
+    data.m_indexBuffer = triangles.indexBuffer().data;
+    data.m_subsets = triangles.subsets();
+    data.m_primitiveType = drawMode;
+    for (const auto &entry : triangles.vertexBuffer().entries) {
+        if (entry.name != "attr_pos")
+            continue;
+        auto &position = data.m_attributes[data.m_attributeCount++];
+        position.semantic = QSSGMesh::RuntimeMeshData::Attribute::PositionSemantic;
+        position.componentType = entry.componentType;
+        position.offset = entry.offset;
+    }
+    auto &index = data.m_attributes[data.m_attributeCount++];
+    index.semantic = QSSGMesh::RuntimeMeshData::Attribute::IndexSemantic;
+    index.componentType = IndexType::UnsignedInt32;
+
+    QString error;
+    const QSSGMesh::Mesh mesh = QSSGMesh::Mesh::fromRuntimeData(data, &error);
+    QVERIFY2(mesh.isValid(), qPrintable(error));
+    QCOMPARE(mesh.drawMode(), drawMode);
+
+    if (accepted) {
+        const auto described = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh);
+        QVERIFY(described);
+        QCOMPARE(describedCorners(described->desc()), cornersOf(positions, squareIndices(0)));
+    } else {
+        QTest::ignoreMessage(QtWarningMsg,
+                             "QQuick3DPhysicsMesh: Invalid mesh, draw mode must be triangles");
+        QVERIFY(!QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh));
+    }
 }
 
 // The subsets of a valid mesh do not overlap, so together they never take more
