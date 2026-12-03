@@ -48,13 +48,13 @@ bool cookMeshes(const QString &inputPath, QSSGMesh::Mesh &mesh, physx::PxCooking
     const int vCount = mesh.vertexBuffer().data.size() / vStride;
     const auto *vd = mesh.vertexBuffer().data.constData();
 
-    { // Triangle mesh
-        const auto triangles = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh);
-        if (!triangles) {
-            std::cerr << "Error: could not read triangle mesh '" << inputPath.toStdString() << "'." << std::endl;
-            return false;
-        }
-
+    // A mesh that cannot be read as a list of triangles, such as one with another
+    // draw mode, still has a convex hull, so only the triangle mesh is skipped.
+    const auto triangles = QtPhysicsMeshUtils::toPhysXTriangleMeshDesc(mesh);
+    if (!triangles) {
+        std::cerr << "Warning: could not read triangle mesh '" << inputPath.toStdString()
+                  << "', writing only a convex mesh." << std::endl;
+    } else { // Triangle mesh
         physx::PxDefaultMemoryOutputStream buf;
         if (!cooking->cookTriangleMesh(triangles->desc(), buf)) {
             std::cerr << "Error: could not cook triangle mesh '" << inputPath.toStdString() << "'." << std::endl;

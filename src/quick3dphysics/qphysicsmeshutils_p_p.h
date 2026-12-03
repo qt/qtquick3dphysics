@@ -54,6 +54,8 @@ struct Q_QUICK3DPHYSICS_EXPORT TriangleMeshDesc
 // The offset of the positions in each vertex of mesh, if they are three
 // 32-bit floats that fit in each vertex. Otherwise empty, with a warning.
 Q_QUICK3DPHYSICS_EXPORT std::optional<int> positionOffset(const QSSGMesh::Mesh &mesh);
+// The full detail triangles of mesh. Empty, with a warning, if mesh is not a
+// valid list of triangles.
 Q_QUICK3DPHYSICS_EXPORT std::optional<TriangleMeshDesc> toPhysXTriangleMeshDesc(const QSSGMesh::Mesh &mesh);
 
 // The offset of the positions in each vertex of geometry, if it holds triangles
