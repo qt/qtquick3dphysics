@@ -26,4 +26,5 @@
 /*!
     \qmlmodule QtQuick3D.Physics.Helpers
     \title Qt Quick 3D Physics Helpers QML Types
+    \meta {toc}{nonessential}
 */
